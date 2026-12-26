@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta
+      name="description"
+      content="ALVORADA — Simulador de Pesca 3D Ultra-Realista no navegador com água física GLSL, clima dinâmico, 8 espécies reais e câmera subaquática."
+    />
+    <meta name="theme-color" content="#0b1318" />
+    <title>ALVORADA — Simulador de Pesca Ultra-Realista 3D</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas" aria-label="ALVORADA 3D Fishing Canvas"></canvas>
+      <div id="lightning-flash" aria-hidden="true"></div>
+      <div id="underwater-tint" aria-hidden="true"></div>
+      <div id="hud-root"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
