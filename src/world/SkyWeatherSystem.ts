@@ -217,9 +217,11 @@ export class SkyWeatherSystem {
   private readonly rainCount = 1600;
   private readonly rainVelocities: Float32Array;
 
-  // Low morning mist cards over the water
+  // Low morning mist cards over the water + angled golden volumetric sun shafts (god rays)
   private readonly mistGroup: THREE.Group;
   private readonly mistMat: THREE.MeshBasicMaterial;
+  private readonly godRaysGroup: THREE.Group;
+  private readonly godRayMat: THREE.ShaderMaterial;
 
   // Current interpolated time & weather state
   public timePreset: TimePreset = 'dawn';
@@ -358,28 +360,47 @@ export class SkyWeatherSystem {
 
         void main() {
           vec3 dir = normalize(vDir + vec3(1e-5));
+          vec3 sDir = normalize(uSunDir + vec3(1e-5));
+          float sunDot = max(0.0001, dot(dir, sDir));
+
           // Map y from [-0.08 .. 1.0] into [1.0 .. 0.0] so horizon stop meets fog seamlessly
           float v = clamp(1.0 - (dir.y + 0.08) / 1.08, 0.0, 1.0);
           vec3 col = texture2D(uSkyMap, vec2(0.5, v)).rgb;
 
-          // Procedural wispy mountain clouds above horizon
-          if (dir.y > 0.02) {
-            vec2 cloudUv = dir.xz / (dir.y + 0.22) * 1.45 + vec2(uTime * 0.012, uTime * 0.005);
-            float c = fbmCloud(cloudUv);
-            float cloudMask = smoothstep(0.56 - uCloudCover * 0.24, 0.84 - uCloudCover * 0.14, c);
-            cloudMask *= smoothstep(0.02, 0.22, dir.y);
-            vec3 sunDirN = normalize(uSunDir + vec3(1e-5));
-            float silverLining = pow(max(0.0001, dot(dir, sunDirN)), 6.0);
-            vec3 cloudLit = mix(col * 0.72 + vec3(0.14), uSunColor * 1.15, 0.35 + silverLining * 0.55);
-            col = mix(col, cloudLit, cloudMask * 0.62);
+          // Physical Mie forward-scattering golden horizon glow near sun azimuth
+          float horizonBand = exp(-max(0.0, dir.y) * 4.5);
+          col += uSunColor * pow(sunDot, 5.0) * horizonBand * clamp(uSunIntensity * 0.22, 0.0, 0.6);
+
+          // Two-layer volumetric-lit cumulus & wispy cirrus alpine clouds
+          if (dir.y > 0.015) {
+            vec2 baseUv = dir.xz / (dir.y + 0.24);
+            // High cirrus streaks
+            float cirrus = fbmCloud(baseUv * 2.2 + vec2(uTime * 0.014, uTime * 0.004));
+            float cirrusMask = smoothstep(0.58, 0.88, cirrus) * smoothstep(0.02, 0.28, dir.y) * 0.32;
+
+            // Mid cumulus banks with sunlit silver-lining tops & cool shaded bases
+            vec2 cumUv = baseUv * 1.15 + vec2(uTime * 0.009, -uTime * 0.004);
+            float warp = fbmCloud(cumUv * 0.8 + vec2(4.2, 1.7));
+            float c1 = fbmCloud(cumUv + vec2(warp * 0.35, -warp * 0.25));
+            float cSun = fbmCloud(cumUv + sDir.xz * 0.14 + vec2(warp * 0.35, -warp * 0.25));
+            float cloudMask = smoothstep(0.54 - uCloudCover * 0.24, 0.80 - uCloudCover * 0.14, c1);
+            cloudMask *= smoothstep(0.015, 0.18, dir.y);
+
+            // Directional self-shadowing across cloud puffs
+            float selfLit = clamp(0.55 + (c1 - cSun) * 2.6, 0.15, 1.0);
+            float silverLining = pow(sunDot, 10.0) * 0.85 + pow(sunDot, 3.0) * 0.25;
+            vec3 cloudShadow = mix(col * 0.52, vec3(0.24, 0.28, 0.38), 0.35);
+            vec3 cloudBright = mix(vec3(0.95, 0.96, 0.98), uSunColor * 1.25, 0.55);
+            vec3 cloudCol = mix(cloudShadow, cloudBright, selfLit) + uSunColor * silverLining * (1.0 - c1 * 0.5) * 0.55;
+
+            col = mix(col, mix(col, uSunColor * 0.95 + vec3(0.18), 0.5), cirrusMask);
+            col = mix(col, cloudCol, cloudMask * 0.78);
           }
 
-          // Sun / Moon disc & Mie atmospheric glow
-          vec3 sDir = normalize(uSunDir + vec3(1e-5));
-          float sunDot = max(0.0001, dot(dir, sDir));
-          float disc = smoothstep(0.9991, 0.99965, sunDot) * 2.2;
-          float halo = pow(sunDot, 22.0) * 0.38 + pow(sunDot, 180.0) * 0.75;
-          col += uSunColor * (disc + halo) * clamp(uSunIntensity * 0.55, 0.12, 1.35);
+          // Sun / Moon disc & intense Mie solar aureole (core > 1.2 feeds selective HDR bloom!)
+          float disc = smoothstep(0.9992, 0.99972, sunDot) * 3.2;
+          float halo = pow(sunDot, 28.0) * 0.42 + pow(sunDot, 220.0) * 0.95;
+          col += uSunColor * (disc + halo) * clamp(uSunIntensity * 0.55, 0.12, 1.45);
 
           // Lightning flash brightening sky
           col *= (1.0 + uLightning * 0.95);
@@ -486,6 +507,54 @@ export class SkyWeatherSystem {
       this.mistGroup.add(m);
     }
     scene.add(this.mistGroup);
+
+    // Subtle volumetric sunbeams (god rays) slanting down through the alpine valley pass
+    this.godRaysGroup = new THREE.Group();
+    this.godRayMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uColor: { value: new THREE.Color(0xffd6a0) },
+        uOpacity: { value: 0.085 },
+        uTime: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          float horiz = sin(vUv.x * 3.14159265);
+          float vert = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.15, vUv.y);
+          float shimmer = 0.78 + 0.22 * sin(vUv.x * 9.0 + uTime * 0.45);
+          float a = horiz * horiz * vert * shimmer * uOpacity;
+          gl_FragColor = vec4(uColor, a);
+        }
+      `,
+    });
+    const rayGeo = new THREE.PlaneGeometry(18, 48);
+    const raySpecs = [
+      { x: 4, z: -78, rotZ: 0.28 },
+      { x: 16, z: -84, rotZ: 0.24 },
+      { x: 26, z: -74, rotZ: 0.31 },
+      { x: -10, z: -82, rotZ: 0.26 },
+    ];
+    for (const rs of raySpecs) {
+      const m = new THREE.Mesh(rayGeo, this.godRayMat);
+      m.position.set(rs.x, 19, rs.z);
+      m.rotation.z = rs.rotZ;
+      this.godRaysGroup.add(m);
+    }
+    scene.add(this.godRaysGroup);
 
     this.applyInterpolatedLook(1.0);
   }
@@ -595,6 +664,17 @@ export class SkyWeatherSystem {
 
     this.mistMat.color.copy(this.currentFogColor).lerp(new THREE.Color(0xffffff), 0.25);
     this.mistMat.opacity = w.mistOpacity * (this.timePreset === 'night' ? 0.22 : 0.45);
+
+    // God rays shine strongest during golden low-sun hours (dawn / sunset) in clear or misty air
+    const lowSunFactor = Math.max(0, 1 - Math.abs(C.sunElevation - 0.17) * 3.4);
+    const rayStrength = lowSunFactor * w.sunMul * (this.timePreset === 'night' ? 0 : 0.095);
+    this.godRayMat.uniforms.uColor.value.copy(C.sunColor);
+    this.godRayMat.uniforms.uOpacity.value = rayStrength;
+    this.godRaysGroup.visible = rayStrength > 0.008;
+    // Lean rays away from current sun azimuth
+    this.godRaysGroup.children.forEach((child, idx) => {
+      child.rotation.z = -C.sunAzimuth * 0.72 + (idx - 1.5) * 0.04;
+    });
   }
 
   private triggerLightning(): void {
@@ -653,8 +733,10 @@ export class SkyWeatherSystem {
     }
 
     this.skyMat.uniforms.uTime.value = elapsed;
+    this.godRayMat.uniforms.uTime.value = elapsed;
     this.skyMesh.position.copy(camera.position);
     this.starGroup.position.copy(camera.position);
+    this.godRaysGroup.visible = !isUnderwater && (this.godRayMat.uniforms.uOpacity.value as number) > 0.008;
 
     // Underwater fog override for immersive crystal-emerald depth visibility
     if (this.scene.fog instanceof THREE.FogExp2) {

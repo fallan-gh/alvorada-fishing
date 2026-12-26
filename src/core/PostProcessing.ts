@@ -61,9 +61,23 @@ const FinishingShader = {
         baseCol.rgb += vec3(0.05, 0.14, 0.13) * topShaft * uUnderwater * 0.45;
       }
 
+      // Cinematic AAA filmic color grading: gentle S-curve + warm highlights / cool teal shadows
+      float luma = dot(baseCol.rgb, vec3(0.2126, 0.7152, 0.0722));
+      vec3 shadowTint = vec3(0.94, 0.98, 1.04);
+      vec3 highTint = vec3(1.04, 1.01, 0.96);
+      baseCol.rgb *= mix(shadowTint, highTint, smoothstep(0.18, 0.82, luma));
+      // Subtle contrast lift without crushing blacks
+      baseCol.rgb = clamp(mix(baseCol.rgb, baseCol.rgb * baseCol.rgb * (3.0 - 2.0 * baseCol.rgb), 0.14), 0.0, 1.0);
+      // Gentle vibrance boost on natural hues
+      baseCol.rgb = mix(vec3(luma), baseCol.rgb, 1.08);
+
       // Filmic subtle vignette that keeps gameplay path crystal clear
-      float vig = mix(1.0, smoothstep(0.88, 0.28, dist), uVignette + uUnderwater * 0.14);
+      float vig = mix(1.0, smoothstep(0.90, 0.30, dist), uVignette + uUnderwater * 0.14);
       baseCol.rgb *= vig;
+
+      // Ultra-fine cinema micro-grain eliminates any 8-bit sky/water banding
+      float grain = fract(sin(dot(uv * vec2(1280.0, 720.0) + uTime * 13.7, vec2(12.9898, 78.233))) * 43758.5453);
+      baseCol.rgb += (grain - 0.5) * 0.012;
 
       gl_FragColor = baseCol;
     }

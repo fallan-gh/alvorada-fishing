@@ -79,11 +79,12 @@ export class TerrainSystem {
 
     this.material = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.88,
-      metalness: 0.03,
-      bumpMap: textures.rockBump,
-      bumpScale: 0.25,
-      envMapIntensity: 0.45,
+      map: textures.terrainDetailAlbedo,
+      normalMap: textures.terrainDetailNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.94,
+      metalness: 0.01,
+      envMapIntensity: 0.34,
     });
 
     // Inject underwater animated caustics + wet shoreline glossiness via onBeforeCompile
@@ -122,8 +123,8 @@ export class TerrainSystem {
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
              float wetBand = 1.0 - smoothstep(-0.1, 0.95, vWorldPos.y);
-             float totalWet = max(wetBand, uWetness * 0.72);
-             roughnessFactor = mix(roughnessFactor, 0.24, totalWet);`
+             float totalWet = max(wetBand, uWetness * 0.42);
+             roughnessFactor = mix(roughnessFactor, 0.52, totalWet);`
           )
           .replace(
             '#include <color_fragment>',

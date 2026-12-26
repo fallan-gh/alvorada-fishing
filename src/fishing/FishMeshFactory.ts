@@ -10,6 +10,65 @@ export interface ProceduralFishAssets {
 }
 
 const speciesTextureCache = new Map<string, THREE.CanvasTexture>();
+let sharedScaleBump: THREE.CanvasTexture | null = null;
+let sharedFinRayAlpha: THREE.CanvasTexture | null = null;
+
+function getSharedScaleBump(): THREE.CanvasTexture {
+  if (sharedScaleBump) return sharedScaleBump;
+  const w = 256;
+  const h = 128;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#606060';
+  ctx.fillRect(0, 0, w, h);
+
+  const sx = 10;
+  const sy = 8;
+  for (let row = 0; row < h / sy + 1; row++) {
+    const off = (row % 2) * (sx * 0.5);
+    for (let col = 0; col < w / sx + 1; col++) {
+      const cx = col * sx + off;
+      const cy = row * sy;
+      const g = ctx.createRadialGradient(cx - 1.5, cy, 0.5, cx, cy, 6.2);
+      g.addColorStop(0, '#dcdcdc');
+      g.addColorStop(0.72, '#969696');
+      g.addColorStop(1, '#303030');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6.2, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.fill();
+    }
+  }
+  sharedScaleBump = new THREE.CanvasTexture(c);
+  sharedScaleBump.wrapS = sharedScaleBump.wrapT = THREE.RepeatWrapping;
+  return sharedScaleBump;
+}
+
+function getSharedFinRayAlpha(): THREE.CanvasTexture {
+  if (sharedFinRayAlpha) return sharedFinRayAlpha;
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  // Delicate translucent membrane with denser bony fin rays fanning outward
+  ctx.fillStyle = '#a8a8a8';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 24; i++) {
+    const t = i / 23;
+    ctx.strokeStyle = i % 2 === 0 ? '#ffffff' : '#d2d2d2';
+    ctx.lineWidth = i % 3 === 0 ? 4.2 : 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, size * 0.5);
+    ctx.lineTo(size, t * size);
+    ctx.stroke();
+  }
+  sharedFinRayAlpha = new THREE.CanvasTexture(c);
+  sharedFinRayAlpha.wrapS = sharedFinRayAlpha.wrapT = THREE.RepeatWrapping;
+  return sharedFinRayAlpha;
+}
 
 function createFishScaleTexture(species: FishSpecies): THREE.CanvasTexture {
   const cached = speciesTextureCache.get(species.id);
@@ -244,13 +303,15 @@ export function buildFishModel(
   const scaleTex = createFishScaleTexture(species);
   const bodyMat = new THREE.MeshPhysicalMaterial({
     map: scaleTex,
-    roughness: 0.26,
-    metalness: species.id === 'dourado' ? 0.42 : 0.16,
+    bumpMap: getSharedScaleBump(),
+    bumpScale: 0.014,
+    roughness: 0.22,
+    metalness: species.id === 'dourado' ? 0.52 : 0.22,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
-    iridescence: 0.42,
-    iridescenceIOR: 1.38,
-    envMapIntensity: 1.15,
+    clearcoatRoughness: 0.06,
+    iridescence: 0.55,
+    iridescenceIOR: 1.42,
+    envMapIntensity: 1.35,
   });
   injectSwimShader(bodyMat, 'alvorada-fish-body');
 
@@ -258,14 +319,15 @@ export function buildFishModel(
   bodyMesh.castShadow = true;
   group.add(bodyMesh);
 
-  // === 2. TRANSLUCENT FINS (Caudal, Dorsal, Pectoral, Anal) ===
+  // === 2. TRANSLUCENT RAYED FINS (Caudal, Dorsal, Pectoral, Anal) ===
   const finMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(species.colors.fin),
-    roughness: 0.32,
-    metalness: 0.05,
-    clearcoat: 0.8,
+    alphaMap: getSharedFinRayAlpha(),
+    roughness: 0.28,
+    metalness: 0.08,
+    clearcoat: 0.9,
     transparent: true,
-    opacity: 0.84,
+    opacity: 0.88,
     side: THREE.DoubleSide,
   });
   injectSwimShader(finMat, 'alvorada-fish-fin');

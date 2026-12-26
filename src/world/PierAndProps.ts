@@ -15,6 +15,7 @@ export class PierAndProps {
   public readonly group = new THREE.Group();
   public readonly lanternLight: THREE.PointLight;
   private readonly lanternCoreMat: THREE.MeshStandardMaterial;
+  private readonly cabinWindowMat: THREE.MeshStandardMaterial;
   private readonly woodMat: THREE.MeshStandardMaterial;
   private readonly rowboatGroup = new THREE.Group();
   public readonly landmarks: FishLandmark[] = [];
@@ -210,6 +211,15 @@ export class PierAndProps {
     this.rowboatGroup.rotation.y = 0.28;
     this.group.add(this.rowboatGroup);
 
+    // === 4B. DISTANT LAKESIDE FISHERMAN'S CABIN (Storytelling scale + warm reflection in lake!) ===
+    this.cabinWindowMat = new THREE.MeshStandardMaterial({
+      color: 0x301c0c,
+      emissive: 0xffa446,
+      emissiveIntensity: 1.6,
+      roughness: 0.25,
+    });
+    this.buildDistantCabin(darkPilingMat, this.cabinWindowMat);
+
     // === 5. SHORELINE & SUBMERGED BOULDERS (InstancedMesh) ===
     const rockGeo = new THREE.DodecahedronGeometry(1.0, 2);
     const rPos = rockGeo.attributes.position as THREE.BufferAttribute;
@@ -298,6 +308,89 @@ export class PierAndProps {
     );
   }
 
+  private buildDistantCabin(woodMat: THREE.Material, windowMat: THREE.Material): void {
+    const cx = -34;
+    const cz = -68;
+    const cy = Math.max(0.45, getTerrainHeight(cx, cz));
+
+    const cabin = new THREE.Group();
+    cabin.position.set(cx, cy, cz);
+    cabin.rotation.y = 0.52;
+
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x45494e, roughness: 0.94 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x26201c, roughness: 0.88 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b1e14, roughness: 0.86 });
+
+    // Stone foundation
+    const base = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.3, 5.4), stoneMat);
+    base.position.y = 0.35;
+    cabin.add(base);
+
+    // Timber cabin walls
+    const body = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.9, 4.8), woodMat);
+    body.position.y = 2.35;
+    cabin.add(body);
+
+    // Front & back gable triangles under the pitched roof
+    const gableShape = new THREE.Shape();
+    gableShape.moveTo(-3.1, 0);
+    gableShape.lineTo(3.1, 0);
+    gableShape.lineTo(0, 2.05);
+    gableShape.closePath();
+    const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 4.8, bevelEnabled: false });
+    gableGeo.translate(0, 3.8, -2.4);
+    cabin.add(new THREE.Mesh(gableGeo, woodMat));
+
+    // Twin overhanging pitched roof slabs + dark timber ridge beam
+    const slopeGeo = new THREE.BoxGeometry(4.35, 0.18, 6.2);
+    const roofL = new THREE.Mesh(slopeGeo, roofMat);
+    roofL.position.set(-1.72, 4.82, 0.25);
+    roofL.rotation.z = 0.58;
+    const roofR = new THREE.Mesh(slopeGeo, roofMat);
+    roofR.position.set(1.72, 4.82, 0.25);
+    roofR.rotation.z = -0.58;
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 6.3), frameMat);
+    ridge.position.set(0, 5.95, 0.25);
+    cabin.add(roofL, roofR, ridge);
+
+    // Stone chimney rising through right roof slope
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.92, 3.8, 0.92), stoneMat);
+    chimney.position.set(2.05, 5.0, -0.9);
+    cabin.add(chimney);
+
+    // Warm 4-pane framed cabin windows + central timber door facing the lake
+    const winGeo = new THREE.PlaneGeometry(1.1, 1.0);
+    const mullionV = new THREE.BoxGeometry(0.08, 1.08, 0.08);
+    const mullionH = new THREE.BoxGeometry(1.18, 0.08, 0.08);
+    for (const wx of [-1.75, 1.75]) {
+      const w = new THREE.Mesh(winGeo, windowMat);
+      w.position.set(wx, 2.55, 2.43);
+      const mv = new THREE.Mesh(mullionV, frameMat);
+      mv.position.set(wx, 2.55, 2.45);
+      const mh = new THREE.Mesh(mullionH, frameMat);
+      mh.position.set(wx, 2.55, 2.45);
+      cabin.add(w, mv, mh);
+    }
+
+    // Loft attic window in the front gable
+    const loftWin = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.72), windowMat);
+    loftWin.position.set(0, 4.52, 2.43);
+    cabin.add(loftWin);
+
+    // Covered wooden porch & support posts extending out over the water
+    const porch = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.22, 2.8), woodMat);
+    porch.position.set(0, 0.92, 3.6);
+    cabin.add(porch);
+    const postGeo = new THREE.CylinderGeometry(0.11, 0.12, 3.0, 8);
+    for (const px of [-2.4, 2.4]) {
+      const post = new THREE.Mesh(postGeo, frameMat);
+      post.position.set(px, 2.4, 4.65);
+      cabin.add(post);
+    }
+
+    this.group.add(cabin);
+  }
+
   private buildRowboat(woodMat: THREE.Material, ironMat: THREE.Material): void {
     // Sculpted hull via stretched half-ellipsoid + gunwales & bench seats
     const hullGeo = new THREE.SphereGeometry(1, 18, 12, 0, Math.PI * 2, Math.PI * 0.48, Math.PI * 0.52);
@@ -342,11 +435,12 @@ export class PierAndProps {
     this.woodMat.roughness = 0.78 - wetness * 0.44;
     this.woodMat.envMapIntensity = 0.65 + wetness * 0.75;
 
-    // Gentle warm lantern flicker
+    // Gentle warm lantern flicker + distant cabin window glow
     const flicker = 0.92 + Math.sin(elapsed * 7.3) * 0.05 + Math.sin(elapsed * 13.7) * 0.03;
     const glow = lanternGlow * flicker;
-    this.lanternCoreMat.emissiveIntensity = glow * 1.9;
-    this.lanternLight.intensity = glow * 2.2;
+    this.lanternCoreMat.emissiveIntensity = glow * 2.1;
+    this.lanternLight.intensity = glow * 2.4;
+    this.cabinWindowMat.emissiveIntensity = glow * 1.9;
 
     // Rowboat rides actual water waves
     const bx = this.rowboatGroup.position.x;

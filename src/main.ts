@@ -50,9 +50,9 @@ function bootstrap(): void {
   // === BUILD THE AAA NATURAL WORLD ===
   const skyWeather = new SkyWeatherSystem(engine.scene, engine.renderer, events, textures.splashSprite);
   const terrain = new TerrainSystem(textures);
-  const water = new WaterSystem();
+  const water = new WaterSystem(textures);
   const pierProps = new PierAndProps(textures);
-  const vegetation = new VegetationSystem();
+  const vegetation = new VegetationSystem(textures);
   const vfx = new WaterVfxSystem(textures);
 
   engine.scene.add(terrain.mesh);
@@ -476,6 +476,8 @@ function bootstrap(): void {
       elapsed,
       skyWeather.curWeather.windStrength,
       skyWeather.curWeather.waveScale,
+      skyWeather.sunDirection,
+      skyWeather.sunLight.color,
     );
 
     vfx.update(dt, elapsed, isUnderwater, skyWeather.currentLanternGlow);
@@ -508,7 +510,17 @@ function bootstrap(): void {
       lureName: fishing.currentLure.name,
     });
 
-    // 6. Render via HalfFloatType HDR Selective Bloom Composer
+    // 6. Real-Time Planar Water Reflection Pass (desktop Ultra & High above water)
+    const enablePlanarReflect = !isUnderwater && engine.quality !== 'medium';
+    water.renderReflection(
+      engine.renderer,
+      engine.scene,
+      engine.camera,
+      [rodAndReel.rodRoot, rodAndReel.fishingLine],
+      enablePlanarReflect,
+    );
+
+    // 7. Render via HalfFloatType HDR Selective Bloom + Filmic Grading Composer
     post.setUnderwater(underwaterBlend);
     post.setImpactPulse(fishing.impactPulse);
     post.render(elapsed);
